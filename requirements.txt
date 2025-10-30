@@ -1,0 +1,8 @@
+scenedetect[opencv]
+openai-whisper
+moviepy
+opencv-python
+numpy
+pandas
+torch
+torchaudio
