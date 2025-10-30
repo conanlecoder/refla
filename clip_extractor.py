@@ -2,6 +2,9 @@ from moviepy.editor import VideoFileClip
 import os
 from config import OUTPUT_DIR, REEL_WIDTH, REEL_HEIGHT, REEL_MIN_DURATION, REEL_MAX_DURATION
 import logging
+from caption_generator import CaptionGenerator
+
+
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -10,10 +13,12 @@ logger = logging.getLogger(__name__)
 class ClipExtractor:
     """Extract and save video clips in Reel format"""
 
-    def __init__(self, video_path):
+    def __init__(self, video_path, transcript=None):
         self.video_path = video_path
         self.video = VideoFileClip(video_path)
         self.video_duration = self.video.duration
+        self.transcript = transcript  # Store transcript for captions
+        self.caption_generator = CaptionGenerator()
 
     def convert_to_reel_format(self, clip):
         """Convert horizontal clip to vertical 9:16 Reel format"""
@@ -160,21 +165,42 @@ class ClipExtractor:
 
         return final_clips[:num_clips]
 
-    def extract_clip(self, start_time, end_time, output_name, convert_to_reel=True):
-        """Extract a single clip from the video"""
+    def extract_clip(self, start_time, end_time, output_name, convert_to_reel=True, add_captions=True):
+        """Extract a single clip from the video with optional captions"""
 
         duration = end_time - start_time
         logger.info(f"Extracting clip: {start_time:.2f}s to {end_time:.2f}s ({duration:.1f}s)")
 
-        clip = self.video.subclip(start_time, end_time)
+        try:
+            # Try different subclip methods
+            if hasattr(self.video, 'subclip'):
+                clip = self.video.subclip(start_time, end_time)
+            elif hasattr(self.video, 'subclipped'):
+                clip = self.video.subclipped(start_time, end_time)
+            else:
+                raise AttributeError("Video object has no subclip method")
+        except Exception as e:
+            logger.error(f"Failed to create subclip: {e}")
+            raise
 
         # Convert to Reel format (9:16 vertical)
         if convert_to_reel:
             clip = self.convert_to_reel_format(clip)
 
+        # Add captions if requested and transcript available
+        if add_captions and self.transcript:
+            logger.info("Adding word-by-word captions...")
+            clip = self.caption_generator.add_captions_to_clip(
+                clip,
+                self.transcript,
+                start_time,
+                end_time
+            )
+
         output_path = os.path.join(OUTPUT_DIR, output_name)
 
         # Write video file
+        logger.info("Writing video file (this may take a while)...")
         clip.write_videofile(
             output_path,
             codec='libx264',
@@ -183,24 +209,25 @@ class ClipExtractor:
             remove_temp=True,
             preset='medium',
             fps=30,
+            threads=4,
             logger=None
         )
 
         clip.close()
-        logger.info(f"✓ Saved Reel: {output_name}")
+        logger.info(f"✓ Saved Reel with captions: {output_name}")
         return output_path
 
     def extract_multiple_clips(self, clip_info_list):
-        """Extract multiple clips in Reel format"""
+        """Extract multiple clips in Reel format with captions"""
         output_paths = []
 
-        # Use smart clip creation instead of simple merging
+        # Use smart clip creation
         logger.info("Creating viral Reels with smart scene combination...")
         smart_clips = self.create_smart_clips(clip_info_list, num_clips=len(clip_info_list))
 
         if not smart_clips:
             logger.warning("No clips created! Trying with relaxed constraints...")
-            # Fallback: just take top scenes and extend them
+            # Fallback
             for i, scene in enumerate(clip_info_list[:5]):
                 start = max(0, scene['start_time'] - 7)
                 end = min(self.video_duration, scene['end_time'] + 7)
@@ -220,7 +247,11 @@ class ClipExtractor:
             output_name = f"reel_{i + 1}_score{score:.0f}_{duration:.0f}s.mp4"
 
             try:
-                path = self.extract_clip(start, end, output_name, convert_to_reel=True)
+                path = self.extract_clip(
+                    start, end, output_name,
+                    convert_to_reel=True,
+                    add_captions=True  # Enable captions
+                )
                 output_paths.append(path)
             except Exception as e:
                 logger.error(f"Error extracting clip {i + 1}: {e}")

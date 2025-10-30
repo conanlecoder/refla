@@ -17,7 +17,7 @@ class VideoProcessor:
         self.video_path = video_path
         self.scene_detector = SceneDetector(video_path)
         self.audio_analyzer = AudioAnalyzer(video_path)
-        self.clip_extractor = ClipExtractor(video_path)
+        self.clip_extractor = None  # Initialize later with transcript
         self.scored_scenes = []
 
     def process(self):
@@ -79,13 +79,20 @@ class VideoProcessor:
         logger.info(f"\nAnalysis saved to {csv_path}")
 
     def extract_top_clips(self, num_clips=5):
-        """Extract the top N viral clips in Reel format"""
+        """Extract the top N viral clips in Reel format with captions"""
         logger.info("=" * 50)
-        logger.info(f"STEP 4: Extracting top {num_clips} Reels...")
+        logger.info(f"STEP 4: Extracting top {num_clips} Reels with captions...")
         logger.info(f"Target format: 9:16 vertical ({REEL_WIDTH}x{REEL_HEIGHT})")
         logger.info(f"Target duration: {REEL_MIN_DURATION}-{REEL_MAX_DURATION} seconds")
 
-        top_scenes = self.scored_scenes[:num_clips * 3]  # Get more scenes for merging
+        # Initialize clip extractor with transcript for captions
+        from clip_extractor import ClipExtractor
+        self.clip_extractor = ClipExtractor(
+            self.video_path,
+            transcript=self.audio_analyzer.transcript
+        )
+
+        top_scenes = self.scored_scenes[:num_clips * 3]
         output_paths = self.clip_extractor.extract_multiple_clips(top_scenes)
 
         # Limit to requested number
@@ -93,8 +100,8 @@ class VideoProcessor:
 
         logger.info("\n" + "=" * 50)
         logger.info("PROCESSING COMPLETE!")
-        logger.info(f"Created {len(output_paths)} viral Reels")
-        logger.info(f"Format: 9:16 vertical (Instagram/TikTok Reels)")
+        logger.info(f"Created {len(output_paths)} viral Reels with captions")
+        logger.info(f"Format: 9:16 vertical with word-by-word subtitles")
         logger.info(f"Output directory: {OUTPUT_DIR}")
 
         return output_paths
